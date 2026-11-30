@@ -13,6 +13,7 @@
 #   5. Reports success when BIOS UI likely reached, saves final screenshot
 #
 # Much faster than calling getscreen repeatedly (25s overhead per call).
+[ "$#" -eq 1 ] && [ "$1" = "--help" ] && [ "${BASH_SOURCE[0]}" = "$0" ] && { awk 'NR>1 && /^#/ {p=1; sub(/^# ?/, ""); print; next} p {exit}' "$0"; exit 0; }
 set -euo pipefail
 . "$(dirname "$(readlink -f "$0")")/lib/defaults.sh"   # unset variables from the defaults file (README)
 mcxFirst="${BMC_USER_CANDIDATES:-}"; BMC_USER="${BMC_USER:-${mcxFirst%% *}}"   # first candidate when BMC_USER is unset

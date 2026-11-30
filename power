@@ -2,6 +2,7 @@
 # power — ipmitool chassis power with a confirm gate, a running-host check and a JSON Lines audit log.
 # The logic is lib/power/power.php; `power --help` lists the actions, options and environment.
 # Unset variables can come from the defaults file (lib/defaults.sh, README).
+[ "$#" -eq 1 ] && [ "$1" = "--help" ] && [ "${BASH_SOURCE[0]}" = "$0" ] && { awk 'NR>1 && /^#/ {p=1; sub(/^# ?/, ""); print; next} p {exit}' "$0"; exit 0; }
 here="$(dirname "$(readlink -f "$0")")"
 . "$here/lib/defaults.sh"
 exec php "$here/lib/power/power.php" "$@"
