@@ -44,9 +44,10 @@ final class BmcEnv
      * one KEY=VALUE per line; only DEFAULT_KEYS; ignored unless the file is a regular file (not a symlink)
      * owned by this user (needs PHP's posix functions) and not writable by group or others.
      * For PHP callers that need a value such as
-     * BMC_PASS without going through a wrapper. $env defaults to the process environment.
+     * BMC_PASS without going through a wrapper. $env defaults to the process environment. $warn=false skips the
+     * readable-by-others warning, for a caller that reads the file a second time.
      */
-    public static function withDefaults(?array $env = null): array
+    public static function withDefaults(?array $env = null, bool $warn = true): array
     {
         $env = $env ?? getenv();
         $file = (string) ($env['BMC_DEFAULTS_FILE'] ?? '');
@@ -60,7 +61,7 @@ final class BmcEnv
             return $env;
         }
         $content = (string) @file_get_contents($file);
-        if ((($st['mode'] & 0044) !== 0) && preg_match('/^BMC_PASS/m', $content) === 1) {
+        if ($warn && (($st['mode'] & 0044) !== 0) && preg_match('/^BMC_PASS/m', $content) === 1) {
             fwrite(STDERR, "mcxbmcview: WARNING: $file holds a password and is readable by group or others; chmod 600 it\n");
         }
         foreach (preg_split('/\r?\n/', $content) as $line) {
@@ -70,5 +71,17 @@ final class BmcEnv
             }
         }
         return $env;
+    }
+
+    /**
+     * For audit logs: 'defaults-file' when $pass is the BMC_PASS of the defaults file withDefaults would read,
+     * else 'not-defaults-file' (set in the environment, or no usable file). Never returns or logs the value.
+     */
+    public static function passSource(string $pass, ?array $env = null): string
+    {
+        $env = $env ?? getenv();
+        $where = array_intersect_key($env, array_flip(['BMC_DEFAULTS_FILE', 'XDG_CONFIG_HOME', 'HOME']));
+        $filePass = (string) (self::withDefaults($where, false)['BMC_PASS'] ?? '');
+        return $pass !== '' && $filePass !== '' && hash_equals($filePass, $pass) ? 'defaults-file' : 'not-defaults-file';
     }
 }

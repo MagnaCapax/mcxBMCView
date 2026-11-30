@@ -143,6 +143,45 @@ file_put_contents("$scratch/goodpw", $pw);
 [$rc, $out, $calls] = runPower(['status', '10.0.0.5'], ['BMC_PASS' => $pw, 'BMC_PASS_PREVIOUS' => $old], $scratch);
 check('the current password is tried first and no warning when it works', $rc === 0 && strpos($out, 'WARNING') === false
     && strpos($calls, 'badpw') === false, "rc=$rc $out $calls");
+
+// Which password a login used: two runs with the same user can use different passwords (one from the defaults
+// file, one set in the environment), so the started and auth_failed rows name the source, never the value.
+$filePw = 'file-' . bin2hex(random_bytes(4));
+file_put_contents("$scratch/defaults", "BMC_PASS=$filePw\n");
+chmod("$scratch/defaults", 0600);
+$withFile = ['BMC_DEFAULTS_FILE' => "$scratch/defaults"];
+$rowsOf = function () use ($scratch): array {
+    return array_map(function ($l) { return json_decode($l, true); },
+        array_filter(explode("\n", (string) @file_get_contents("$scratch/log/bmc-actions/" . gmdate('Ymd') . '.jsonl'))));
+};
+$detailOf = function (string $result) use ($rowsOf): string {
+    $hit = array_values(array_filter($rowsOf(), function ($r) use ($result) { return ($r['result'] ?? '') === $result; }));
+    return $hit === [] ? '' : (string) end($hit)['detail'];
+};
+@unlink("$scratch/log/bmc-actions/" . gmdate('Ymd') . '.jsonl');
+file_put_contents("$scratch/goodpw", $filePw);
+[$rc] = runPower(['status', '10.0.0.5'], $withFile, $scratch);
+check('password from the defaults file: started row says pass=defaults-file', $rc === 0
+    && strpos($detailOf('started'), 'pass=defaults-file') !== false, $detailOf('started'));
+file_put_contents("$scratch/goodpw", $pw);
+[$rc] = runPower(['status', '10.0.0.5'], $withFile + ['BMC_PASS' => $pw], $scratch);
+check('password set in the environment: started row says pass=not-defaults-file', $rc === 0
+    && strpos($detailOf('started'), 'pass=not-defaults-file') !== false, $detailOf('started'));
+[$rc] = runPower(['status', '10.0.0.5'], $withFile, $scratch);
+check('defaults-file password refused: auth_failed row names the source and the users tried', $rc === 2
+    && strpos($detailOf('auth_failed'), 'pass=defaults-file') !== false && strpos($detailOf('auth_failed'), 'users=admin,root') !== false,
+    $detailOf('auth_failed'));
+[$rc] = runPower(['status', '10.0.0.5'], $withFile + ['BMC_PASS' => 'x2', 'BMC_PASS_PREVIOUS' => 'y2'], $scratch);
+check('both refused: auth_failed row says pass=not-defaults-file+previous', $rc === 2
+    && strpos($detailOf('auth_failed'), 'pass=not-defaults-file+previous') !== false, $detailOf('auth_failed'));
+file_put_contents("$scratch/goodpw", $old);
+[$rc] = runPower(['status', '10.0.0.5'], $withFile + ['BMC_PASS' => $pw, 'BMC_PASS_PREVIOUS' => $old], $scratch);
+check('previous password used: started row says pass=previous', $rc === 0
+    && strpos($detailOf('started'), 'pass=previous') !== false, $detailOf('started'));
+$alog = (string) @file_get_contents("$scratch/log/bmc-actions/" . gmdate('Ymd') . '.jsonl');
+$leaks = array_filter([$filePw, $pw, $old, hash('sha256', $filePw), hash('sha256', $pw), substr(hash('sha256', $filePw), 0, 8)],
+    function ($s) use ($alog) { return strpos($alog, $s) !== false; });
+check('no password or password hash in the audit log', $alog !== '' && $leaks === [], implode(',', $leaks));
 @unlink("$scratch/goodpw");
 exec('rm -rf -- ' . escapeshellarg($scratch));
 echo "$count checks, $fails failed\n";

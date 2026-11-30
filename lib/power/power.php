@@ -62,14 +62,17 @@ if (in_array($opt['action'], PowerLib::DESTRUCTIVE, true)) {
 }
 
 $passes = BmcEnv::passCandidates($env('BMC_PASS'), $env('BMC_PASS_PREVIOUS'));
+$passSource = BmcEnv::passSource($passes[0]);
 $auth = PowerLib::resolveAuth($opt['bmc'], $users, $passes);
 if ($auth === null) {
     fwrite(STDERR, "power: no user authenticated to {$opt['bmc']} (tried " . implode(', ', $users) . ' over lanplus and lan'
         . (count($passes) > 1 ? ' with BMC_PASS and BMC_PASS_PREVIOUS' : '') . ")\n");
-    $log->event('execute', 'auth_failed', $commands[0]);
+    $log->event('execute', 'auth_failed', "{$commands[0]} users=" . implode(',', $users) . " pass=$passSource"
+        . (count($passes) > 1 ? '+previous' : ''));
     exit(2);
 }
 [$user, $iface, $pass] = $auth;
+$passSource = $pass === $passes[0] ? $passSource : 'previous';
 if ($pass !== $passes[0]) {
     fwrite(STDERR, "power: WARNING: {$opt['bmc']} accepted BMC_PASS_PREVIOUS, not BMC_PASS: its password has not been changed yet\n");
     $log->event('execute', 'previous_password', "user=$user");
@@ -81,7 +84,7 @@ foreach ($commands as $i => $command) {
     if ($i > 0) {
         echo "---\n";
     }
-    $log->event('execute', 'started', "$command user=$user iface=$iface");
+    $log->event('execute', 'started', "$command user=$user iface=$iface pass=$passSource");
     [$rc, $out] = PowerLib::ipmitool($opt['bmc'], $user, $iface, $command, $pass);
     echo $out;
     if ($rc !== 0) {

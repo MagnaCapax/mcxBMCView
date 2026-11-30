@@ -72,6 +72,17 @@ chmod("$scratch/prev", 0600);
 check('the defaults file may set BMC_PASS_PREVIOUS', (BmcEnv::withDefaults(['BMC_DEFAULTS_FILE' => "$scratch/prev"])['BMC_PASS_PREVIOUS'] ?? '') === 'old1'
     && shellValue($root, ['HOME' => $scratch, 'BMC_DEFAULTS_FILE' => "$scratch/prev"], 'BMC_PASS_PREVIOUS') === 'old1');
 check('a missing file changes nothing', BmcEnv::withDefaults(['BMC_DEFAULTS_FILE' => "$scratch/none"]) === ['BMC_DEFAULTS_FILE' => "$scratch/none"]);
+$prevEnv = ['HOME' => $scratch, 'BMC_DEFAULTS_FILE' => "$scratch/prev"];
+check('passSource: the file password is defaults-file, also when the environment holds the same value',
+    BmcEnv::passSource('new1', $prevEnv) === 'defaults-file' && BmcEnv::passSource('new1', $prevEnv + ['BMC_PASS' => 'new1']) === 'defaults-file');
+check('passSource: another password is not-defaults-file, whatever the environment holds',
+    BmcEnv::passSource('other', $prevEnv) === 'not-defaults-file' && BmcEnv::passSource('other', $prevEnv + ['BMC_PASS' => 'other']) === 'not-defaults-file');
+check('passSource: no file, or an empty password, is not-defaults-file',
+    BmcEnv::passSource('new1', ['BMC_DEFAULTS_FILE' => "$scratch/none"]) === 'not-defaults-file' && BmcEnv::passSource('', $prevEnv) === 'not-defaults-file');
+chmod("$scratch/prev", 0620);
+check('passSource: a group-writable file does not count', BmcEnv::passSource('new1', $prevEnv) === 'not-defaults-file');
+chmod("$scratch/prev", 0640);
+check('passSource: a group-readable file still counts', BmcEnv::passSource('new1', $prevEnv) === 'defaults-file');
 
 exec('rm -rf -- ' . escapeshellarg($scratch));
 echo "$count checks, $fails failed\n";
