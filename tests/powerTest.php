@@ -33,6 +33,7 @@ mkdir("$scratch/bin", 0700, true);
 file_put_contents("$scratch/bin/ipmitool", "#!/bin/sh\necho \"\$*\" >> \"$scratch/calls\"\n"
     . "[ -n \"\$IPMI_PASSWORD\" ] && echo pw-in-env >> \"$scratch/calls\"\n"
     . "if [ -s \"$scratch/goodpw\" ] && [ \"\$IPMI_PASSWORD\" != \"\$(cat \"$scratch/goodpw\")\" ]; then echo badpw >> \"$scratch/calls\"; exit 1; fi\n"
+    . "[ -e \"$scratch/hang\" ] && case \"\$*\" in *'mc info'*) sleep 8;; esac\n"
     . "case \"\$*\" in *'-U root '*'mc info'*) exit 0;; *'mc info'*) exit 1;; esac\n"
     . "if [ -s \"$scratch/fail\" ] && echo \"\$*\" | grep -qE \"\$(cat \"$scratch/fail\")\"; then echo 'stub: Unable to establish IPMI session' >&2; exit 1; fi\n"
     . "echo \"Chassis Power is on (\$*)\"\nexit 0\n");
@@ -113,6 +114,30 @@ $rows = array_map(function ($l) { return json_decode($l, true); }, array_filter(
 $failed = array_values(array_filter($rows, function ($r) { return ($r['result'] ?? '') === 'failed'; }));
 check('audit log: one failed row per failure, each with its real exit code', count($failed) === 5
     && count(array_filter($failed, function ($r) { return strpos($r['detail'], 'exit=0') === 0; })) === 0, json_encode($failed));
+
+// A BMC that does not answer the login keeps the call busy until its caller's timeout kills it. The call must still
+// have left an audit row, written before the login: an 'attempt' row and no 'started' row.
+file_put_contents("$scratch/hang", '1');
+@unlink("$scratch/log/bmc-actions/" . gmdate('Ymd') . '.jsonl');
+$p = proc_open(['timeout', '2', dirname(__DIR__) . '/power', 'on', '10.0.0.5', '--confirm', '--reason', 'dark bmc test'],
+    [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null,
+    ['PATH' => "$scratch/bin:" . getenv('PATH'), 'HOME' => $scratch, 'BMC_DEFAULTS_FILE' => "$scratch/none", 'BMC_LOG_DIR' => "$scratch/log", 'BMC_PASS' => $pw]);
+stream_get_contents($pipes[1]);
+stream_get_contents($pipes[2]);
+$rc = proc_close($p);
+$rows = array_values(array_map(function ($l) { return json_decode($l, true); },
+    array_filter(explode("\n", (string) @file_get_contents("$scratch/log/bmc-actions/" . gmdate('Ymd') . '.jsonl')))));
+$results = array_map(function ($r) { return $r['result'] ?? ''; }, $rows);
+check('a call killed during the login leaves an attempt row (action, BMC, reason) and no started row', $rc === 124
+    && in_array('attempt', $results, true) && !in_array('started', $results, true)
+    && ($rows[0]['action'] ?? '') === 'on' && ($rows[0]['bmc_ip'] ?? '') === '10.0.0.5' && ($rows[0]['reason'] ?? '') === 'dark bmc test',
+    "rc=$rc " . json_encode($rows));
+@unlink("$scratch/hang");
+@unlink("$scratch/log/bmc-actions/" . gmdate('Ymd') . '.jsonl');
+runPower(['status', '10.0.0.5'], ['BMC_PASS' => $pw], $scratch);
+$results = array_map(function ($l) { return json_decode($l, true)['result'] ?? ''; },
+    array_filter(explode("\n", (string) @file_get_contents("$scratch/log/bmc-actions/" . gmdate('Ymd') . '.jsonl'))));
+check('a call that logs in writes attempt, then started, then ok', array_values($results) === ['attempt', 'started', 'ok'], json_encode($results));
 
 // `on` and `soft` never probe the host: they cannot kill a running OS.
 $sshd2 = proc_open([PHP_BINARY, "$scratch/sshd.php"], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $sp2);

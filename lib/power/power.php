@@ -63,6 +63,10 @@ if (in_array($opt['action'], PowerLib::DESTRUCTIVE, true)) {
 
 $passes = BmcEnv::passCandidates($env('BMC_PASS'), $env('BMC_PASS_PREVIOUS'));
 $passSource = BmcEnv::passSource($passes[0]);
+// Written before the login: a BMC that does not answer keeps resolveAuth busy until the caller's timeout kills this
+// process, and that call would otherwise leave no row at all. An 'attempt' row with no 'started' row after it is a
+// call that never got past authentication.
+$log->event('execute', 'attempt', "{$commands[0]} requested, authenticating");
 $auth = PowerLib::resolveAuth($opt['bmc'], $users, $passes);
 if ($auth === null) {
     fwrite(STDERR, "power: no user authenticated to {$opt['bmc']} (tried " . implode(', ', $users) . ' over lanplus and lan'

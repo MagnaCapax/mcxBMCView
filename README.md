@@ -188,7 +188,7 @@ Key implementation details for anyone reading the source:
 ./power --help
 ```
 
-Destructive actions need `--confirm` and go to a JSON Lines audit log (`BMC_LOG_DIR`, default `~/.local/state/mcxbmcview`). With `--host` (or `BMC_HOST_PREFIX_MAP`), `off`, `cycle` and `reset` first ask the server's sshd for a banner: if the OS answers, the action is refused (exit 4) so a running system is shut down over SSH instead; `--host-up-ok` with `--reason` overrides. Each log row carries a session: `SESSION_ID`, or the variable named by `BMC_SESSION_VAR` (for example your job runner's run id), else `interactive-$USER`. The password reaches `ipmitool` through `IPMI_PASSWORD`, never its command line.
+Destructive actions need `--confirm` and go to a JSON Lines audit log (`BMC_LOG_DIR`, default `~/.local/state/mcxbmcview`). With `--host` (or `BMC_HOST_PREFIX_MAP`), `off`, `cycle` and `reset` first ask the server's sshd for a banner: if the OS answers, the action is refused (exit 4) so a running system is shut down over SSH instead; `--host-up-ok` with `--reason` overrides. Each log row carries a session: `SESSION_ID`, or the variable named by `BMC_SESSION_VAR` (for example your job runner's run id), else `interactive-$USER`. Every call writes an `attempt` row before it logs in, then a `started` row once a login works: an `attempt` row with no `started` row after it is a call that never got past authentication (a BMC that stopped answering, killed by its caller's timeout). The password reaches `ipmitool` through `IPMI_PASSWORD`, never its command line.
 
 ### iDRAC6-era BMCs
 
