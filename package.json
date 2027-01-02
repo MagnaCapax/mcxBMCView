@@ -22,7 +22,7 @@
     "asrock-rack"
   ],
   "dependencies": {
-    "playwright": "^1.50.0"
+    "playwright": "1.61.1"
   },
   "engines": {
     "node": ">=18.0.0"
